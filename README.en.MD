@@ -100,8 +100,8 @@ On macOS the file is opened with the system `open` command; other platforms use 
   "temperature": 0,
   "context_window_tokens": 128000,
   "context_evict_ratio": 0.95,
-  "skills": { "enabled": true, "project": true },
-  "mcp": { "enabled": true, "maxTools": 128 }
+  "skills": { "enabled": true, "project": true, "inherit": true },
+  "mcp": { "enabled": true, "maxTools": 128, "inherit": true }
 }
 ```
 
@@ -117,8 +117,8 @@ On macOS the file is opened with the system `open` command; other platforms use 
 | `temperature` | `0` | Sampling temperature |
 | `context_window_tokens` | `128000` | Estimated context window |
 | `context_evict_ratio` | `0.95` | Evict the oldest turns once this fraction of the window is used |
-| `skills` | `{ enabled: true, project: true }` | Whether local skills are loaded; `project` controls project-level skills |
-| `mcp` | `{ enabled: true, maxTools: 128 }` | Whether MCP servers are started, and the MCP tool limit |
+| `skills` | `{ enabled: true, project: true, maxSkills: 200, inherit: true, dirs: [] }` | Whether local skills are loaded; `project` controls project-level skills; `maxSkills` caps the number; `inherit` reuses skills installed by other AI tools; `dirs` adds extra skill directories |
+| `mcp` | `{ enabled: true, maxTools: 128, inherit: true, files: [] }` | Whether MCP servers are started, the MCP tool limit; `inherit` reuses MCP servers configured in other AI tools; `files` adds extra config files |
 
 `provider` is informational only; the protocol is always OpenAI-compatible. The config file is written with mode 0600; startup warns when permissions are too open. Configuration is reloaded on every question, so edits take effect without restarting the session.
 
@@ -286,6 +286,11 @@ Skills are local Markdown instructions compatible with Claude Code's `SKILL.md`.
 <project>/.ask/skills/<name>/SKILL.md  project level (overrides user by name)
 ```
 
+**Reusing skills from other AI tools** (`skills.inherit`, on by default): ask scans the skill directories of other AI tools installed on the machine, so there is no need to copy skills or create symlinks: Claude Code (`~/.claude/skills` plus enabled plugins), Codex (`~/.codex/skills`), the cross-tool `~/.agents/skills`, Cursor, Trae, Qoder, Qwen, Lingma, DeepSeek/dsh, Flint, Gemini CLI, Windsurf, OpenCode, Cline and others. Project-level `.claude/skills`, `.agents/skills`, `.cursor/skills` and `.codex/skills` are picked up as well.
+
+- Priority: ask project > ask user > `skills.dirs` > other tools project > other tools user; higher priority wins by name, and the `/skills` source column shows which tool a skill came from
+- Symlinks to the same directory are loaded once; add tools outside the built-in list with `skills.dirs`, e.g. `"dirs": ["~/.my-tool/skills"]`
+
 ```markdown
 ---
 name: pdf
@@ -298,7 +303,7 @@ Use `pdftotext` ...
 
 At startup only names and descriptions are injected into the system prompt. When relevant, the model calls the `skill` tool to load the body; the tool also returns the skill directory and file list, and scripts still run through `bash`. You can also use `/skills` and `/skill <name>` manually.
 
-Disable with `skills.enabled=false`; set `skills.project=false` when a repository is not trusted.
+Disable with `skills.enabled=false`; set `skills.project=false` when a repository is not trusted; set `skills.inherit=false` to use only ask's own skills.
 
 ## MCP
 
@@ -336,7 +341,7 @@ Server fields: `command`, `args`, `env`, `cwd`, `url`, `headers`, `transport`, `
 - `ask mcp` opens/creates the config; `/mcp` shows status
 - Text results are returned directly; images are saved under `~/.ask/mcp-artifacts/` and the path is given to the model
 - stdio server stderr is written to `~/.ask/logs/mcp/<server>.log`
-- Global switch `mcp.enabled`; tool limit `mcp.maxTools`
+- Global switch `mcp.enabled`; tool limit `mcp.maxTools`; `mcp.inherit=false` uses only ask's own config
 
 HTTP authentication only uses URL query parameters or `headers` from the config; there is no interactive OAuth flow.
 

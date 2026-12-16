@@ -100,8 +100,8 @@ ask model
   "temperature": 0,
   "context_window_tokens": 128000,
   "context_evict_ratio": 0.95,
-  "skills": { "enabled": true, "project": true },
-  "mcp": { "enabled": true, "maxTools": 128 }
+  "skills": { "enabled": true, "project": true, "inherit": true },
+  "mcp": { "enabled": true, "maxTools": 128, "inherit": true }
 }
 ```
 
@@ -117,8 +117,8 @@ ask model
 | `temperature` | `0` | 采样温度 |
 | `context_window_tokens` | `128000` | 会话上下文窗口估计值 |
 | `context_evict_ratio` | `0.95` | 占用达到窗口的该比例时开始淘汰最旧轮次 |
-| `skills` | `{ enabled: true, project: true }` | 是否加载本地技能；`project` 控制是否读取项目级技能 |
-| `mcp` | `{ enabled: true, maxTools: 128 }` | 是否启动 MCP 服务器，以及注册的 MCP 工具上限 |
+| `skills` | `{ enabled: true, project: true, maxSkills: 200, inherit: true, dirs: [] }` | 是否加载本地技能；`project` 控制是否读取项目级技能；`maxSkills` 为技能数量上限；`inherit` 控制是否复用其他 AI 工具已安装的技能；`dirs` 为追加的技能目录 |
+| `mcp` | `{ enabled: true, maxTools: 128, inherit: true, files: [] }` | 是否启动 MCP 服务器，以及注册的 MCP 工具上限；`inherit` 控制是否复用其他 AI 工具已配置的 MCP；`files` 为追加的配置文件 |
 
 `provider` 目前仅作记录，实际协议固定为 OpenAI 兼容。配置文件写入权限为 0600；权限过宽时启动会给出警告。配置在每次提问时重新加载，改完无需重启会话。
 
@@ -301,6 +301,20 @@ Skills 是本地 Markdown 指令，格式与 Claude Code 的 `SKILL.md` 兼容�
 <project>/.ask/skills/<name>/SKILL.md  项目级（同名覆盖用户级）
 ```
 
+**自动复用其他 AI 工具的技能**（`skills.inherit`，默认开启）：ask 会扫描本机已安装的其他 AI 工具的技能目录，无需再手动复制或建符号链接：
+
+| 工具 | 用户级 | 项目级 |
+|---|---|---|
+| Claude Code | `~/.claude/skills`、已启用插件的 `skills/` | `.claude/skills` |
+| Codex / 跨工具共享约定 | `~/.codex/skills`、`~/.agents/skills` | `.agents/skills`、`.codex/skills` |
+| Cursor | `~/.cursor/skills` | `.cursor/skills` |
+| Trae | `~/.trae/skills`、`~/.trae-cn/skills` | — |
+| Qoder / Qwen / 通义灵码 / DeepSeek(dsh) / Flint | `~/.qoder/skills`、`~/.qwen/skills`、`~/.lingma/skills`、`~/.dsh/skills`、`~/.flint/skills` | `.qoder/skills` |
+| Gemini CLI / Windsurf / OpenCode / Cline 等 | `~/.gemini/skills`、`~/.codeium/windsurf/skills`、`~/.config/opencode/skills`、`~/.cline/skills` 等 | — |
+
+- 优先级：ask 项目级 > ask 用户级 > `skills.dirs` 追加目录 > 其他工具项目级 > 其他工具用户级；同名技能高优先级覆盖，`/skills` 的来源列会显示来自哪个工具
+- 指向同一物理目录的符号链接只加载一次；注册表之外的工具用 `skills.dirs` 追加，例如 `"dirs": ["~/.my-tool/skills"]`
+
 ```markdown
 ---
 name: pdf
@@ -313,7 +327,7 @@ Use `pdftotext` ...
 
 启动时只把名称与描述注入系统提示；模型判断相关后调用 `skill` 工具加载正文，工具会返回技能目录与文件清单，脚本仍通过 `bash` 执行。也可以手动执行 `/skills` 和 `/skill <name>`。
 
-关闭：配置 `skills.enabled=false`；不信任项目仓库时设置 `skills.project=false`。
+关闭：配置 `skills.enabled=false`；不信任项目仓库时设置 `skills.project=false`；只想用 ask 自己的技能时设置 `skills.inherit=false`。
 
 ## MCP
 
@@ -323,6 +337,22 @@ Use `pdftotext` ...
 ~/.ask/mcp.json          用户级
 <project>/.ask/mcp.json  项目级（同名服务器覆盖用户级）
 ```
+
+**自动复用其他 AI 工具的 MCP 配置**（`mcp.inherit`，默认开启）：ask 会读取本机其他工具已配置的 MCP 服务器，`/mcp` 的来源列显示每台服务器来自哪里。
+
+| 工具 | 用户级配置 | 项目级配置 |
+|---|---|---|
+| Claude Code | `~/.claude.json`（含当前目录对应的项目级服务器） | `.mcp.json` |
+| Codex | `~/.codex/config.toml` 的 `[mcp_servers.*]` | — |
+| Cursor | `~/.cursor/mcp.json` | `.cursor/mcp.json` |
+| Trae | `~/Library/Application Support/Trae*/User/mcp.json` | — |
+| Qoder / Qwen / 通义灵码 / MarsCode / Flint | `~/.qoder/*.json`、`~/.qwen/settings.json`、`~/.lingma/lingma_mcp.json`、`~/.marscode/IDEA.mcp.config.json`、`~/.flint*/config/mcp.json` | — |
+| Gemini CLI / Windsurf / OpenCode / Continue / Kiro | `~/.gemini/settings.json`、`~/.codeium/windsurf/mcp_config.json`、`~/.config/opencode/opencode.json` 等 | — |
+
+- 优先级：ask 项目级 > ask 用户级 > `mcp.files` 追加文件 > 其他工具项目级 > 其他工具用户级；同名服务器在 ask 自己的 `mcp.json` 里写一份即可覆盖，加 `"disabled": true` 可关掉从其他工具继承来的服务器
+- 兼容字段差异：Claude 的 `type: http/sse` 映射为对应传输；Codex 的 `enabled`、`startup_timeout_sec`、`env_vars`、`bearer_token_env_var`、`http_headers` 会被转换
+- 配置中的 `${VAR}` 会用当前环境变量展开，未定义时保持原样
+- 注册表之外的工具用 `mcp.files` 追加 JSON 或 TOML 文件，例如 `"files": ["~/.my-tool/mcp.json"]`
 
 ```json
 {
@@ -351,7 +381,7 @@ Use `pdftotext` ...
 - `ask mcp` 打开/创建配置；`/mcp` 查看状态
 - 文本结果直接回传；图片保存到 `~/.ask/mcp-artifacts/`，把路径给模型
 - stdio 服务器 stderr 写入 `~/.ask/logs/mcp/<server>.log`
-- 全局开关 `mcp.enabled`，工具上限 `mcp.maxTools`
+- 全局开关 `mcp.enabled`，工具上限 `mcp.maxTools`；`mcp.inherit=false` 只使用 ask 自己的配置
 
 HTTP 认证仅使用配置中的 URL 查询参数或 `headers`，不提供交互式 OAuth。
 

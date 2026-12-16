@@ -150,6 +150,9 @@ export function writeConfig(
         temperature: 0,
         context_window_tokens: 128_000,
         context_evict_ratio: 0.95,
+        // e2e 隔离：不读取运行机器上其他 AI 工具的技能与 MCP
+        skills: { inherit: false },
+        mcp: { inherit: false },
       },
       null,
       2,

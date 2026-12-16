@@ -19,8 +19,8 @@ function configFor(baseUrl: string): AskConfig {
     temperature: 0,
     context_window_tokens: 128_000,
     context_evict_ratio: 0.95,
-    skills: { enabled: true, project: true },
-    mcp: { enabled: true, maxTools: 128 },
+    skills: { enabled: true, project: true, maxSkills: 200, inherit: false, dirs: [] },
+    mcp: { enabled: true, maxTools: 128, inherit: false, files: [] },
   }
 }
 

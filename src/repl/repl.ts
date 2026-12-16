@@ -417,6 +417,9 @@ export class Repl {
         cwd: this.cwd,
         enabled: config.skills.enabled,
         project: config.skills.project,
+        maxSkills: config.skills.maxSkills,
+        inherit: config.skills.inherit,
+        dirs: config.skills.dirs,
       })
       for (const warning of result.warnings) {
         this.logger.write({ kind: 'config_error', message: warning })
@@ -437,6 +440,8 @@ export class Repl {
       const mcpConfig = loadMcpConfig({
         cwd: this.cwd,
         enabled: config.mcp.enabled,
+        inherit: config.mcp.inherit,
+        files: config.mcp.files,
       })
       for (const warning of mcpConfig.warnings) {
         this.logger.write({ kind: 'config_error', message: warning })
@@ -790,9 +795,13 @@ export class Repl {
       displayWidth(headers.tools),
       ...statuses.map((status) => String(status.toolCount).length),
     )
+    const sourceWidth = Math.max(
+      displayWidth(headers.source),
+      ...statuses.map((status) => displayWidth(status.source ?? 'ask')),
+    )
     const errorWidth = Math.max(
       20,
-      this.columns() - nameWidth - stateWidth - toolsWidth - 6,
+      this.columns() - nameWidth - stateWidth - toolsWidth - sourceWidth - 8,
     )
 
     const pad = (text: string, width: number): string =>
@@ -802,7 +811,10 @@ export class Repl {
       `${pad(headers.name, nameWidth)}  ${pad(
         headers.state,
         stateWidth,
-      )}  ${pad(headers.tools, toolsWidth)}  ${headers.error}\n`,
+      )}  ${pad(headers.tools, toolsWidth)}  ${pad(
+        headers.source,
+        sourceWidth,
+      )}  ${headers.error}\n`,
     )
 
     for (const status of statuses) {
@@ -810,7 +822,10 @@ export class Repl {
         `${pad(status.name, nameWidth)}  ${pad(
           status.state,
           stateWidth,
-        )}  ${pad(String(status.toolCount), toolsWidth)}  ${truncateToWidth(
+        )}  ${pad(String(status.toolCount), toolsWidth)}  ${pad(
+          status.source ?? 'ask',
+          sourceWidth,
+        )}  ${truncateToWidth(
           oneLineText(status.error ?? ''),
           errorWidth,
         )}\n`,

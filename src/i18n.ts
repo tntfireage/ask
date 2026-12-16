@@ -80,6 +80,7 @@ export interface UiMessages {
       name: string
       state: string
       tools: string
+      source: string
       error: string
     }
     mcpNoServers: string
@@ -156,6 +157,7 @@ const ZH: UiMessages = {
       name: '名称',
       state: '状态',
       tools: '工具',
+      source: '来源',
       error: '错误',
     },
     mcpNoServers: '未配置 MCP 服务器',
@@ -235,6 +237,7 @@ const EN: UiMessages = {
       name: 'NAME',
       state: 'STATE',
       tools: 'TOOLS',
+      source: 'SOURCE',
       error: 'ERROR',
     },
     mcpNoServers: 'No MCP servers configured',

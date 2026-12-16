@@ -2,13 +2,22 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   statSync,
 } from 'node:fs'
-import { basename, join, relative } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
+import { homedir } from 'node:os'
 import YAML from 'yaml'
 import { askHome, samePath } from '../config/config.js'
+import {
+  expandHomePath,
+  inheritedProjectSkillRoots,
+  inheritedUserSkillRoots,
+  type SkillRoot,
+} from '../harness/index.js'
 
-export type SkillSource = 'user' | 'project'
+/** user / project 为 ask 自身目录；其余为来源工具的标签（claude、codex、cursor…） */
+export type SkillSource = 'user' | 'project' | (string & {})
 
 export interface Skill {
   name: string
@@ -27,6 +36,12 @@ export interface SkillLoadResult {
 export interface LoadSkillsOptions {
   cwd: string
   home?: string
+  /** 其他 AI 工具（Claude Code、Codex、Cursor…）已安装的技能是否生效 */
+  inherit?: boolean
+  /** 追加的用户级技能目录，支持 ~ 开头 */
+  dirs?: string[]
+  /** 解析其他工具目录时的 home，默认当前用户 home */
+  harnessHome?: string
   enabled?: boolean
   project?: boolean
   maxSkills?: number
@@ -34,6 +49,7 @@ export interface LoadSkillsOptions {
 
 const MAX_FILES = 50
 const MAX_FILE_DEPTH = 3
+export const DEFAULT_MAX_SKILLS = 200
 
 function listFiles(directory: string, base: string): string[] {
   const files: string[] = []
@@ -173,10 +189,20 @@ function scanDirectory(
 
   const skills: Skill[] = []
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (!entry.isDirectory()) {
+    const entryPath = join(root, entry.name)
+    let isDirectory = entry.isDirectory()
+    if (!isDirectory && entry.isSymbolicLink()) {
+      try {
+        isDirectory = statSync(entryPath).isDirectory()
+      } catch {
+        warnings.push(`Skipped ${source}:${entryPath}: broken symlink`)
+        continue
+      }
+    }
+    if (!isDirectory) {
       continue
     }
-    const skill = readSkill(join(root, entry.name), source, warnings)
+    const skill = readSkill(entryPath, source, warnings)
     if (skill) {
       skills.push(skill)
     }
@@ -184,6 +210,18 @@ function scanDirectory(
   return skills
 }
 
+function realDirectory(directory: string): string {
+  try {
+    return realpathSync(directory)
+  } catch {
+    return resolve(directory)
+  }
+}
+
+/**
+ * 按优先级从高到低扫描：ask 项目级 > ask 用户级 > 配置追加目录 > 其他工具项目级 > 其他工具用户级。
+ * 同名技能先到先得；同一物理目录（符号链接）只加载一次，并保留高优先级来源标签。
+ */
 export function loadSkills(options: LoadSkillsOptions): SkillLoadResult {
   if (options.enabled === false) {
     return { skills: [], warnings: [] }
@@ -191,17 +229,51 @@ export function loadSkills(options: LoadSkillsOptions): SkillLoadResult {
 
   const warnings: string[] = []
   const byName = new Map<string, Skill>()
+  const seenDirectories = new Set<string>()
 
-  const userRoot = join(options.home ?? askHome(), 'skills')
+  const harnessHome = options.harnessHome ?? homedir()
+  const home = options.home ?? askHome()
+  const userRoot = join(home, 'skills')
   const projectRoot = join(options.cwd, '.ask', 'skills')
 
-  for (const skill of scanDirectory(userRoot, 'user', warnings)) {
-    byName.set(skill.name, skill)
+  const groups: SkillRoot[][] = []
+  if (options.project !== false && !samePath(userRoot, projectRoot)) {
+    groups.push([{ source: 'project', dir: projectRoot }])
+  }
+  groups.push([{ source: 'user', dir: userRoot }])
+  groups.push(
+    (options.dirs ?? []).map((dir) => ({
+      source: 'user' as SkillSource,
+      dir: expandHomePath(dir, harnessHome),
+    })),
+  )
+  if (options.inherit) {
+    if (options.project !== false) {
+      groups.push(
+        inheritedProjectSkillRoots(options.cwd)
+          .reverse()
+          .filter((root) => !samePath(root.dir, projectRoot)),
+      )
+    }
+    groups.push(
+      inheritedUserSkillRoots(harnessHome)
+        .reverse()
+        .filter((root) => !samePath(root.dir, userRoot)),
+    )
   }
 
-  if (options.project !== false && !samePath(userRoot, projectRoot)) {
-    for (const skill of scanDirectory(projectRoot, 'project', warnings)) {
-      byName.set(skill.name, skill)
+  for (const group of groups) {
+    for (const root of group) {
+      for (const skill of scanDirectory(root.dir, root.source, warnings)) {
+        const real = realDirectory(skill.directory)
+        if (seenDirectories.has(real)) {
+          continue
+        }
+        seenDirectories.add(real)
+        if (!byName.has(skill.name)) {
+          byName.set(skill.name, skill)
+        }
+      }
     }
   }
 
@@ -209,7 +281,7 @@ export function loadSkills(options: LoadSkillsOptions): SkillLoadResult {
     a.name.localeCompare(b.name),
   )
 
-  const maxSkills = options.maxSkills ?? 50
+  const maxSkills = options.maxSkills ?? DEFAULT_MAX_SKILLS
   if (skills.length > maxSkills) {
     skills = skills.slice(0, maxSkills)
   }

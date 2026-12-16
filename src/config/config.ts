@@ -6,11 +6,20 @@ import { z } from 'zod'
 export const SkillsConfigSchema = z.object({
   enabled: z.boolean().default(true),
   project: z.boolean().default(true),
+  maxSkills: z.number().int().positive().default(200),
+  /** 是否复用本机其他 AI 工具（Claude Code、Codex、Cursor…）已安装的技能 */
+  inherit: z.boolean().default(true),
+  /** 追加的用户级技能目录，支持 ~ 开头 */
+  dirs: z.array(z.string().min(1)).default([]),
 })
 
 export const McpConfigSchema = z.object({
   enabled: z.boolean().default(true),
   maxTools: z.number().int().positive().default(128),
+  /** 是否复用本机其他 AI 工具（Claude Code、Codex、Cursor…）已配置的 MCP 服务器 */
+  inherit: z.boolean().default(true),
+  /** 追加的 MCP 配置文件（JSON 或 TOML），支持 ~ 开头 */
+  files: z.array(z.string().min(1)).default([]),
 })
 
 export const ConfigSchema = z.object({
@@ -29,8 +38,14 @@ export const ConfigSchema = z.object({
   temperature: z.number().min(0).max(2).default(0),
   context_window_tokens: z.number().int().positive().default(128_000),
   context_evict_ratio: z.number().gt(0).max(1).default(0.95),
-  skills: SkillsConfigSchema.default({ enabled: true, project: true }),
-  mcp: McpConfigSchema.default({ enabled: true, maxTools: 128 }),
+  skills: SkillsConfigSchema.default({
+    enabled: true,
+    project: true,
+    maxSkills: 200,
+    inherit: true,
+    dirs: [],
+  }),
+  mcp: McpConfigSchema.default({ enabled: true, maxTools: 128, inherit: true, files: [] }),
 })
 
 export type AskConfig = z.infer<typeof ConfigSchema>
@@ -82,8 +97,8 @@ export function defaultConfigJson(): string {
       temperature: 0,
       context_window_tokens: 128_000,
       context_evict_ratio: 0.95,
-      skills: { enabled: true, project: true },
-      mcp: { enabled: true, maxTools: 128 },
+      skills: { enabled: true, project: true, maxSkills: 200, inherit: true, dirs: [] },
+      mcp: { enabled: true, maxTools: 128, inherit: true, files: [] },
     },
     null,
     2,

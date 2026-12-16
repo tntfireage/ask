@@ -20,6 +20,8 @@ export interface McpServerStatus {
   name: string
   state: McpServerState
   toolCount: number
+  /** 来源标签：ask 自身配置为 ask，继承自其他工具时为工具名 */
+  source?: string
   error?: string
 }
 
@@ -53,6 +55,7 @@ export class McpManager {
         name,
         state: config.disabled ? 'disabled' : 'starting',
         toolCount: 0,
+        source: config.source ?? 'ask',
       })
     }
   }
