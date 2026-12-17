@@ -8,8 +8,11 @@ import {
   askHome,
   collectConfigWarnings,
   loadConfig,
+  resolveActiveConfig,
+  switchActiveModel,
   type AskConfig,
 } from '../config/config.js'
+import { formatModelList } from '../config/model.js'
 import { OpenAiAdapter } from '../llm/openai.js'
 import { Logger } from '../log/writer.js'
 import { loadMcpConfig } from '../mcp/config.js'
@@ -215,6 +218,7 @@ export class Repl {
         flag: multilineFlag,
         refresh: refreshLine as () => void,
       }
+      this.installMultilineArrowFix()
     }
 
     this.prefill =
@@ -242,6 +246,72 @@ export class Repl {
       this.rl.once('close', () => {
         process.removeListener('SIGINT', this.onSigint)
       })
+    }
+  }
+
+  /**
+   * Node readline's built-in multiline up/down handling indexes logical lines
+   * with visual rows, so a wrapped line makes it read past the array and throw.
+   * Move between logical lines here, falling back to history at the edges.
+   */
+  private installMultilineArrowFix(): void {
+    if (!this.multilineBuffer) {
+      return
+    }
+
+    const flag = this.multilineBuffer.flag
+    const rl = this.rl as unknown as {
+      _ttyWrite: (s: string, key: unknown) => void
+      _refreshLine: () => void
+      line: string
+      cursor: number
+    } & Record<symbol, unknown>
+    const original = rl._ttyWrite
+
+    rl._ttyWrite = (s: string, key: unknown) => {
+      const named = key as
+        | { name?: string; ctrl?: boolean; meta?: boolean; shift?: boolean }
+        | undefined
+      if (
+        (named?.name === 'up' || named?.name === 'down') &&
+        !named.ctrl &&
+        !named.meta &&
+        !named.shift &&
+        rl[flag] === true
+      ) {
+        const lines = rl.line.split('\n')
+        const before = rl.line.slice(0, rl.cursor)
+        const parts = before.split('\n')
+        const row = parts.length - 1
+        const col = parts[row].length
+        const lastRow = lines.length - 1
+
+        if (
+          (named.name === 'up' && row === 0) ||
+          (named.name === 'down' && row === lastRow)
+        ) {
+          rl[flag] = false
+          try {
+            original.call(rl, s, key)
+          } finally {
+            rl[flag] = rl.line.includes('\n')
+            if (rl[flag] === true) {
+              rl._refreshLine()
+            }
+          }
+          return
+        }
+
+        const targetRow = row + (named.name === 'up' ? -1 : 1)
+        let offset = 0
+        for (let index = 0; index < targetRow; index += 1) {
+          offset += lines[index].length + 1
+        }
+        rl.cursor = offset + Math.min(col, lines[targetRow].length)
+        rl._refreshLine()
+        return
+      }
+      original.call(rl, s, key)
     }
   }
 
@@ -554,7 +624,7 @@ export class Repl {
     let baseUrl = ''
 
     try {
-      const config = loadConfig()
+      const config = resolveActiveConfig(loadConfig())
       model = config.model
       baseUrl = config.base_url
       this.language = config.language
@@ -628,6 +698,16 @@ export class Repl {
       return
     }
 
+    if (line === '/model') {
+      this.showModels()
+      return
+    }
+
+    if (line.startsWith('/model ')) {
+      this.switchModel(line.slice('/model '.length).trim())
+      return
+    }
+
     if (line === '/skill') {
       this.out(`${messages(this.language).repl.skillUsage}\n`)
       this.safePrompt()
@@ -636,12 +716,6 @@ export class Repl {
 
     if (line.startsWith('/skill ')) {
       this.loadSkill(line.slice('/skill '.length).trim())
-      return
-    }
-
-    if (line.startsWith('/')) {
-      this.out(`${messages(this.language).repl.unknownCommand(line)}\n`)
-      this.safePrompt()
       return
     }
 
@@ -835,6 +909,36 @@ export class Repl {
     this.safePrompt()
   }
 
+  private showModels(): void {
+    try {
+      this.out(formatModelList(this.language))
+    } catch (error) {
+      this.reportConfigError(error)
+      return
+    }
+    this.safePrompt()
+  }
+
+  private switchModel(name: string): void {
+    if (name === '') {
+      this.out(`${messages(this.language).repl.modelUsage}\n`)
+      this.safePrompt()
+      return
+    }
+    let config: AskConfig
+    try {
+      config = switchActiveModel(name)
+    } catch (error) {
+      this.reportConfigError(error)
+      this.safePrompt()
+      return
+    }
+    this.out(
+      `${messages(this.language).repl.modelSwitched(name, config.model)}\n`,
+    )
+    this.safePrompt()
+  }
+
   private showSkills(): void {
     if (this.skills.length === 0) {
       this.out(`${messages(this.language).repl.skillsEmpty}\n`)
@@ -968,7 +1072,7 @@ export class Repl {
 
     let config: AskConfig
     try {
-      config = loadConfig()
+      config = resolveActiveConfig(loadConfig())
     } catch (error) {
       this.reportConfigError(error)
       return

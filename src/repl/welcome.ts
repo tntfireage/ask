@@ -99,7 +99,7 @@ export function renderWelcome(
     )} ${paint(DIM, text.skillHint)}   ${paint(BLUE, '/mcp')} ${paint(
       DIM,
       text.mcpHint,
-    )}`,
+    )}   ${paint(BLUE, '/model')} ${paint(DIM, text.modelHint)}`,
     `  ${paint(BLUE, '/clear')} ${paint(DIM, text.clearHint)}   ${paint(
       BLUE,
       '/expand',

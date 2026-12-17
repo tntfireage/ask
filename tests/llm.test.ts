@@ -21,6 +21,7 @@ function configFor(baseUrl: string): AskConfig {
     context_evict_ratio: 0.95,
     skills: { enabled: true, project: true, maxSkills: 200, inherit: false, dirs: [] },
     mcp: { enabled: true, maxTools: 128, inherit: false, files: [] },
+    models: [],
   }
 }
 

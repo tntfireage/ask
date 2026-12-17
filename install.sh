@@ -361,7 +361,9 @@ read_config_value() {
     const fs = require("fs");
     const [path, key] = process.argv.slice(1);
     const config = JSON.parse(fs.readFileSync(path, "utf8"));
-    const value = config[key];
+    const models = Array.isArray(config.models) ? config.models : [];
+    const active = models.find((item) => item && item.activeModel) || models[0] || config;
+    const value = active[key] !== undefined ? active[key] : config[key];
     if (typeof value === "string") process.stdout.write(value);
   ' "$ASK_HOME/config.json" "$1" 2>/dev/null || true
 }
@@ -375,9 +377,30 @@ update_model_config() {
     const base = process.env.ASK_CFG_BASE || "";
     const model = process.env.ASK_CFG_MODEL || "";
     const key = process.env.ASK_CFG_KEY || "";
-    if (base) config.base_url = base;
-    if (model) config.model = model;
-    if (key) config.api_key = key;
+    const models = Array.isArray(config.models) ? config.models : [];
+    if (models.length > 0) {
+      const active = models.find((item) => item && item.activeModel) || models[0];
+      if (base) active.base_url = base;
+      if (model) active.model = model;
+      if (key) active.api_key = key;
+      config.models = models.map((item) => ({ ...item, activeModel: item === active }));
+    } else {
+      const entry = {
+        name: model || config.model || "default",
+        provider: config.provider || "openai-compatible",
+        base_url: base || config.base_url || "https://api.openai.com/v1",
+        model: model || config.model || "gpt-4o-mini",
+        api_key: key || config.api_key || null,
+        temperature: typeof config.temperature === "number" ? config.temperature : 0,
+        context_window_tokens: config.context_window_tokens || 128000,
+        context_evict_ratio: config.context_evict_ratio || 0.95,
+        activeModel: true,
+      };
+      for (const field of ["provider", "base_url", "model", "api_key", "temperature", "context_window_tokens", "context_evict_ratio"]) {
+        delete config[field];
+      }
+      config.models = [entry];
+    }
     fs.writeFileSync(path, JSON.stringify(config, null, 2) + "\n", "utf8");
   ' "$ASK_HOME/config.json" || die "Failed to update model configuration"
   chmod 600 "$ASK_HOME/config.json" 2>/dev/null || true
@@ -480,19 +503,25 @@ init_config() {
 
   cat >"$ASK_HOME/config.json" <<JSON
 {
-  "provider": "openai-compatible",
   "language": "$ASK_LANGUAGE",
-  "base_url": "https://api.openai.com/v1",
-  "model": "gpt-4o-mini",
-  "api_key": null,
   "max_steps": 12,
   "command_timeout_ms": 30000,
   "max_output_bytes": 262144,
-  "temperature": 0,
-  "context_window_tokens": 128000,
-  "context_evict_ratio": 0.95,
   "skills": { "enabled": true, "project": true },
-  "mcp": { "enabled": true, "maxTools": 128 }
+  "mcp": { "enabled": true, "maxTools": 128 },
+  "models": [
+    {
+      "name": "default",
+      "provider": "openai-compatible",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-4o-mini",
+      "api_key": null,
+      "temperature": 0,
+      "context_window_tokens": 128000,
+      "context_evict_ratio": 0.95,
+      "activeModel": true
+    }
+  ]
 }
 JSON
   chmod 600 "$ASK_HOME/config.json" 2>/dev/null || true

@@ -22,6 +22,7 @@ export interface UiMessages {
     skillsHint: string
     skillHint: string
     mcpHint: string
+    modelHint: string
     expandHint: string
     clearHint: string
     exitHint: string
@@ -41,6 +42,17 @@ export interface UiMessages {
     createFailed: (path: string, message: string) => string
     editorFailed: (editor: string, message: string) => string
     editorExit: (editor: string, code: number) => string
+    switchUsage: string
+    switched: (name: string, model: string) => string
+    notFound: (name: string) => string
+    table: {
+      name: string
+      model: string
+      api: string
+      active: string
+    }
+    activeMark: string
+    inactiveMark: string
   }
   help: {
     description: string
@@ -58,7 +70,6 @@ export interface UiMessages {
   repl: {
     contextCleared: string
     emptyHistory: string
-    unknownCommand: (line: string) => string
     aborted: string
     warningPrefix: string
     historyMessage: string
@@ -84,6 +95,17 @@ export interface UiMessages {
       error: string
     }
     mcpNoServers: string
+    modelUsage: string
+    modelSwitched: (name: string, model: string) => string
+    modelNotFound: (name: string) => string
+    modelTable: {
+      name: string
+      model: string
+      api: string
+      active: string
+    }
+    modelActiveMark: string
+    modelInactiveMark: string
   }
 }
 
@@ -95,6 +117,7 @@ const ZH: UiMessages = {
     skillsHint: '技能',
     skillHint: '加载',
     mcpHint: 'MCP 状态',
+    modelHint: '切换模型',
     expandHint: '展开',
     clearHint: '清空',
     exitHint: '退出',
@@ -115,6 +138,17 @@ const ZH: UiMessages = {
     editorFailed: (editor, message) =>
       `无法启动编辑器 ${editor}: ${message}`,
     editorExit: (editor, code) => `编辑器 ${editor} 退出码 ${code}`,
+    switchUsage: '用法: ask model [list|use <name>]',
+    switched: (name, model) => `已切换活跃模型: ${name} (${model})`,
+    notFound: (name) => `未找到模型配置: ${name}`,
+    table: {
+      name: '名称',
+      model: '模型',
+      api: 'API',
+      active: '活跃',
+    },
+    activeMark: '*',
+    inactiveMark: '',
   },
   help: {
     description: '用自然语言提问；需要时由 LLM 调用工具取证并回答',
@@ -134,7 +168,6 @@ const ZH: UiMessages = {
   repl: {
     contextCleared: '上下文已清空',
     emptyHistory: '历史为空',
-    unknownCommand: (line) => `未知命令: ${line}`,
     aborted: '[已中止]',
     warningPrefix: '提示: ',
     historyMessage: '历史提问（输入关键词筛选）',
@@ -161,6 +194,17 @@ const ZH: UiMessages = {
       error: '错误',
     },
     mcpNoServers: '未配置 MCP 服务器',
+    modelUsage: '用法: /model [name]',
+    modelSwitched: (name, model) => `已切换活跃模型: ${name} (${model})`,
+    modelNotFound: (name) => `未找到模型配置: ${name}`,
+    modelTable: {
+      name: '名称',
+      model: '模型',
+      api: 'API',
+      active: '活跃',
+    },
+    modelActiveMark: '*',
+    modelInactiveMark: '',
   },
 }
 
@@ -173,6 +217,7 @@ const EN: UiMessages = {
     skillsHint: 'skills',
     skillHint: 'load',
     mcpHint: 'MCP status',
+    modelHint: 'switch model',
     expandHint: 'expand',
     clearHint: 'clear context',
     exitHint: 'quit',
@@ -194,6 +239,17 @@ const EN: UiMessages = {
     editorFailed: (editor, message) =>
       `Failed to start editor ${editor}: ${message}`,
     editorExit: (editor, code) => `Editor ${editor} exited with code ${code}`,
+    switchUsage: 'Usage: ask model [list|use <name>]',
+    switched: (name, model) => `Active model switched to: ${name} (${model})`,
+    notFound: (name) => `Model profile not found: ${name}`,
+    table: {
+      name: 'NAME',
+      model: 'MODEL',
+      api: 'API',
+      active: 'ACTIVE',
+    },
+    activeMark: '*',
+    inactiveMark: '',
   },
   help: {
     description:
@@ -214,7 +270,6 @@ const EN: UiMessages = {
   repl: {
     contextCleared: 'Context cleared',
     emptyHistory: 'No history yet',
-    unknownCommand: (line) => `Unknown command: ${line}`,
     aborted: '[Aborted]',
     warningPrefix: 'Note: ',
     historyMessage: 'History (type to filter)',
@@ -241,6 +296,17 @@ const EN: UiMessages = {
       error: 'ERROR',
     },
     mcpNoServers: 'No MCP servers configured',
+    modelUsage: 'Usage: /model [name]',
+    modelSwitched: (name, model) => `Active model switched to: ${name} (${model})`,
+    modelNotFound: (name) => `Model profile not found: ${name}`,
+    modelTable: {
+      name: 'NAME',
+      model: 'MODEL',
+      api: 'API',
+      active: 'ACTIVE',
+    },
+    modelActiveMark: '*',
+    modelInactiveMark: '',
   },
 }
 

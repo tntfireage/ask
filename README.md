@@ -89,40 +89,58 @@ ask model
 
 ```json
 {
-  "provider": "openai-compatible",
   "language": "zh",
-  "base_url": "https://api.openai.com/v1",
-  "model": "gpt-4o-mini",
-  "api_key": null,
   "max_steps": 12,
   "command_timeout_ms": 30000,
   "max_output_bytes": 262144,
-  "temperature": 0,
-  "context_window_tokens": 128000,
-  "context_evict_ratio": 0.95,
   "skills": { "enabled": true, "project": true, "inherit": true },
-  "mcp": { "enabled": true, "maxTools": 128, "inherit": true }
+  "mcp": { "enabled": true, "maxTools": 128, "inherit": true },
+  "models": [
+    {
+      "name": "default",
+      "provider": "openai-compatible",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-4o-mini",
+      "api_key": "sk-openai",
+      "temperature": 0,
+      "context_window_tokens": 128000,
+      "context_evict_ratio": 0.95,
+      "activeModel": true
+    },
+    {
+      "name": "deepseek",
+      "provider": "openai-compatible",
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-chat",
+      "api_key": "sk-deepseek",
+      "temperature": 0,
+      "context_window_tokens": 128000,
+      "context_evict_ratio": 0.95,
+      "activeModel": false
+    }
+  ]
 }
 ```
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `language` | `zh` | 回复与界面语言。可填 `en`、`ja`、`fr`、`pt-BR` 等；回复使用该语言，欢迎页与命令说明仅内置中文/英文，其它语言回退英文 |
-| `base_url` | `https://api.openai.com/v1` | API 根地址；误填 `/chat/completions` 会自动去掉后缀 |
-| `model` | `gpt-4o-mini` | 模型名 |
-| `api_key` | `null` | 直接填写密钥；`null` 或空串时启动报错 |
+| `base_url` | — | 每个模型配置内的 API 根地址；误填 `/chat/completions` 会自动去掉后缀 |
+| `model` | — | 每个模型配置内的模型名 |
+| `api_key` | — | 每个模型配置内的密钥；`null` 或空串时启动报错 |
 | `max_steps` | `12` | 单次提问最多多少轮 LLM 调用，超限以错误结束该回合 |
 | `command_timeout_ms` | `30000` | 单条命令超时后杀掉整个进程组 |
 | `max_output_bytes` | `262144` | 单条命令 stdout/stderr 各自的上限，超出保留头尾并标记截断 |
-| `temperature` | `0` | 采样温度 |
-| `context_window_tokens` | `128000` | 会话上下文窗口估计值 |
-| `context_evict_ratio` | `0.95` | 占用达到窗口的该比例时开始淘汰最旧轮次 |
+| `temperature` | `0` | 每个模型配置内的采样温度 |
+| `context_window_tokens` | `128000` | 每个模型配置内的会话上下文窗口估计值 |
+| `context_evict_ratio` | `0.95` | 每个模型配置内的淘汰比例：占用达到窗口的该比例时开始淘汰最旧轮次 |
 | `skills` | `{ enabled: true, project: true, maxSkills: 200, inherit: true, dirs: [] }` | 是否加载本地技能；`project` 控制是否读取项目级技能；`maxSkills` 为技能数量上限；`inherit` 控制是否复用其他 AI 工具已安装的技能；`dirs` 为追加的技能目录 |
 | `mcp` | `{ enabled: true, maxTools: 128, inherit: true, files: [] }` | 是否启动 MCP 服务器，以及注册的 MCP 工具上限；`inherit` 控制是否复用其他 AI 工具已配置的 MCP；`files` 为追加的配置文件 |
+| `models` | `[]` | 多模型配置列表。每项自带完整连接参数：`name`、`base_url`、`model`、`api_key`（可为 `null`）必填，`provider`/`temperature`/`context_window_tokens`/`context_evict_ratio` 各有默认值；`activeModel` 为 `true` 的项是当前活跃模型。配置了 `models` 时必须且只能有一个活跃模型，顶层 `provider`/`base_url`/`model`/`api_key`/`temperature`/`context_window_tokens`/`context_evict_ratio` 不再生效 |
 
 `provider` 目前仅作记录，实际协议固定为 OpenAI 兼容。配置文件写入权限为 0600；权限过宽时启动会给出警告。配置在每次提问时重新加载，改完无需重启会话。
 
-任何 OpenAI 兼容服务都可以：DeepSeek、Kimi、本地 vLLM、Ollama 等，只要修改 `base_url` 与 `model`。
+任何 OpenAI 兼容服务都可以：DeepSeek、Kimi、本地 vLLM、Ollama 等，只要修改 `base_url` 与 `model`。每个模型配置的 `base_url`、`model`、`api_key`、`temperature` 与上下文参数都随模型切换一起生效。
 
 ## 使用
 
@@ -130,9 +148,13 @@ ask model
 ask "当前目录有多大"     # 执行一次问答，然后进入 REPL
 ask                      # 直接进入 REPL
 ask model                # 编辑模型配置
+ask model list           # 列出已配置的模型
+ask model use <name>     # 切换活跃模型（写入 activeModel）
 ask --version            # 打印版本（-v 同义）
 ask --help               # 帮助
 ```
+
+REPL 内也可用 `/model` 查看模型列表、`/model <name>` 切换活跃模型。切换后下一次提问即生效。
 
 REPL 内（交互式终端会立即显示彩色欢迎页与提示符；技能与 MCP 在后台并发加载，不阻塞提问；加载完成后的工具从后续回合开始可用）：
 

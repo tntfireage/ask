@@ -5,8 +5,13 @@ import {
   ConfigError,
   collectConfigWarnings,
   loadConfig,
+  resolveActiveConfig,
 } from './config/config.js'
-import { runModelCommand } from './config/model.js'
+import {
+  runModelCommand,
+  runModelListCommand,
+  runModelUseCommand,
+} from './config/model.js'
 import { detectLanguage, messages } from './i18n.js'
 import { runMcpCommand } from './mcp/commands.js'
 import { Repl } from './repl/repl.js'
@@ -14,7 +19,7 @@ import { VERSION } from './version.js'
 
 async function startSession(initialQuery?: string): Promise<number> {
   try {
-    const config = loadConfig()
+    const config = resolveActiveConfig(loadConfig())
     for (const warning of collectConfigWarnings(config)) {
       process.stderr.write(`提示: ${warning}\n`)
     }
@@ -47,8 +52,28 @@ export function createProgram(
   program
     .command('model')
     .description(text.model)
-    .action(() => {
-      process.exitCode = runModelCommand({ language })
+    .argument('[action]', 'list | use <name>')
+    .argument('[name]', 'model profile name for "use"')
+    .action((action: string | undefined, name: string | undefined) => {
+      if (action === undefined) {
+        process.exitCode = runModelCommand({ language })
+        return
+      }
+      if (action === 'list') {
+        process.exitCode = runModelListCommand({ language })
+        return
+      }
+      if (action === 'use') {
+        if (name === undefined) {
+          process.stderr.write(`${messages(language).model.switchUsage}\n`)
+          process.exitCode = 1
+          return
+        }
+        process.exitCode = runModelUseCommand(name, { language })
+        return
+      }
+      process.stderr.write(`${messages(language).model.switchUsage}\n`)
+      process.exitCode = 1
     })
 
   program

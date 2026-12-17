@@ -189,12 +189,136 @@ describe('Repl commands', () => {
     repl.close()
   })
 
-  it('ignores blank lines and reports unknown slash commands', async () => {
-    const { repl } = createRepl({})
+  it('treats an absolute path starting with / as a query', async () => {
+    const originalAskHome = process.env.ASK_HOME
+    process.env.ASK_HOME = mkdtempSync(join(tmpdir(), 'ask-repl-home-'))
+    try {
+      const { repl, output } = createRepl({})
 
-    await expect(repl.handleLine('   ')).resolves.toBeUndefined()
-    await expect(repl.handleLine('/nope')).resolves.toBeUndefined()
-    repl.close()
+      await repl.handleLine('/Users/admin/project 看看这个项目')
+
+      expect(output()).toContain('配置文件不存在')
+      expect(output()).not.toContain('未知命令')
+      expect(output()).not.toContain('Unknown command')
+      repl.close()
+    } finally {
+      if (originalAskHome === undefined) {
+        delete process.env.ASK_HOME
+      } else {
+        process.env.ASK_HOME = originalAskHome
+      }
+    }
+  })
+
+  it('ignores blank lines and treats unknown slash input as a query', async () => {
+    const originalAskHome = process.env.ASK_HOME
+    process.env.ASK_HOME = mkdtempSync(join(tmpdir(), 'ask-repl-home-'))
+    try {
+      const { repl, output } = createRepl({})
+
+      await expect(repl.handleLine('   ')).resolves.toBeUndefined()
+      await expect(repl.handleLine('/nope')).resolves.toBeUndefined()
+      expect(output()).toContain('配置文件不存在')
+      repl.close()
+    } finally {
+      if (originalAskHome === undefined) {
+        delete process.env.ASK_HOME
+      } else {
+        process.env.ASK_HOME = originalAskHome
+      }
+    }
+  })
+
+  it('lists and switches models with /model', async () => {
+    const originalAskHome = process.env.ASK_HOME
+    const home = mkdtempSync(join(tmpdir(), 'ask-repl-home-'))
+    writeFileSync(
+      join(home, 'config.json'),
+      JSON.stringify({
+        base_url: 'https://base.example.com/v1',
+        model: 'base',
+        models: [
+          {
+            name: 'deepseek',
+            base_url: 'https://api.deepseek.com/v1',
+            model: 'deepseek-chat',
+            api_key: 'deepseek-key',
+            activeModel: true,
+          },
+          {
+            name: 'kimi',
+            base_url: 'https://api.moonshot.cn/v1',
+            model: 'kimi-k2',
+            api_key: 'kimi-key',
+          },
+        ],
+      }),
+      'utf8',
+    )
+    process.env.ASK_HOME = home
+
+    try {
+      const { repl, output } = createRepl({})
+
+      await repl.handleLine('/model')
+      expect(output()).toContain('deepseek')
+      expect(output()).toContain('kimi')
+
+      await repl.handleLine('/model kimi')
+      expect(output()).toContain('已切换活跃模型: kimi')
+
+      await repl.handleLine('/model nope')
+      expect(output()).toContain('未找到模型配置')
+
+      repl.close()
+    } finally {
+      if (originalAskHome === undefined) {
+        delete process.env.ASK_HOME
+      } else {
+        process.env.ASK_HOME = originalAskHome
+      }
+    }
+  })
+
+  it('handles arrow keys on wrapped multiline input without crashing', async () => {
+    const input = new PassThrough() as PassThrough & {
+      isTTY?: boolean
+      isRaw?: boolean
+      setRawMode?: (mode: boolean) => void
+    }
+    input.isTTY = true
+    input.isRaw = true
+    input.setRawMode = (mode: boolean) => {
+      input.isRaw = mode
+    }
+    const output = new PassThrough() as PassThrough & {
+      isTTY?: boolean
+      columns?: number
+    }
+    output.isTTY = true
+    output.columns = 40
+    const loggerDir = mkdtempSync(join(tmpdir(), 'ask-repl-log-'))
+    const repl = new Repl({
+      input: input as unknown as NodeJS.ReadableStream,
+      output: output as unknown as NodeJS.WritableStream,
+      loadRuntime: false,
+      color: false,
+      history: new QueryHistory(tempHistoryFile(['old question'])),
+      logger: new Logger(join(loggerDir, 'e.jsonl')),
+    })
+
+    const done = repl.start()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    input.write(
+      `\x1b[200~/Users/admin/blender/howl_castle ${'x'.repeat(90)}\nsecond line\nthird\x1b[201~`,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    input.write('\x1b[A')
+    input.write('\x1b[A')
+    input.write('\x1b[A')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    input.end()
+    await done
   })
 
   it('does not print the welcome page when output is not a TTY', async () => {

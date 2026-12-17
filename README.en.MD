@@ -89,40 +89,58 @@ On macOS the file is opened with the system `open` command; other platforms use 
 
 ```json
 {
-  "provider": "openai-compatible",
   "language": "zh",
-  "base_url": "https://api.openai.com/v1",
-  "model": "gpt-4o-mini",
-  "api_key": null,
   "max_steps": 12,
   "command_timeout_ms": 30000,
   "max_output_bytes": 262144,
-  "temperature": 0,
-  "context_window_tokens": 128000,
-  "context_evict_ratio": 0.95,
   "skills": { "enabled": true, "project": true, "inherit": true },
-  "mcp": { "enabled": true, "maxTools": 128, "inherit": true }
+  "mcp": { "enabled": true, "maxTools": 128, "inherit": true },
+  "models": [
+    {
+      "name": "default",
+      "provider": "openai-compatible",
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-4o-mini",
+      "api_key": "sk-openai",
+      "temperature": 0,
+      "context_window_tokens": 128000,
+      "context_evict_ratio": 0.95,
+      "activeModel": true
+    },
+    {
+      "name": "deepseek",
+      "provider": "openai-compatible",
+      "base_url": "https://api.deepseek.com/v1",
+      "model": "deepseek-chat",
+      "api_key": "sk-deepseek",
+      "temperature": 0,
+      "context_window_tokens": 128000,
+      "context_evict_ratio": 0.95,
+      "activeModel": false
+    }
+  ]
 }
 ```
 
 | Field | Default | Description |
 |---|---|---|
 | `language` | `zh` | Response and UI language. Accepts `en`, `ja`, `fr`, `pt-BR`, etc. Replies use this language; the welcome page and command help only ship Chinese/English, so other languages fall back to English |
-| `base_url` | `https://api.openai.com/v1` | API root URL; a mistakenly appended `/chat/completions` is stripped automatically |
-| `model` | `gpt-4o-mini` | Model name |
-| `api_key` | `null` | The key itself; a missing key fails at startup |
+| `base_url` | — | API root URL inside each model profile; a mistakenly appended `/chat/completions` is stripped automatically |
+| `model` | — | Model name inside each model profile |
+| `api_key` | — | API key inside each model profile; a missing key fails at startup |
 | `max_steps` | `12` | Maximum LLM calls per question; exceeding it ends the turn with an error |
 | `command_timeout_ms` | `30000` | Kill the whole process group after a command times out |
 | `max_output_bytes` | `262144` | Per-stream stdout/stderr limit; keeps head and tail and marks truncation |
-| `temperature` | `0` | Sampling temperature |
-| `context_window_tokens` | `128000` | Estimated context window |
-| `context_evict_ratio` | `0.95` | Evict the oldest turns once this fraction of the window is used |
+| `temperature` | `0` | Sampling temperature inside each model profile |
+| `context_window_tokens` | `128000` | Estimated context window inside each model profile |
+| `context_evict_ratio` | `0.95` | Eviction ratio inside each model profile: evict oldest turns once this fraction of the window is used |
 | `skills` | `{ enabled: true, project: true, maxSkills: 200, inherit: true, dirs: [] }` | Whether local skills are loaded; `project` controls project-level skills; `maxSkills` caps the number; `inherit` reuses skills installed by other AI tools; `dirs` adds extra skill directories |
 | `mcp` | `{ enabled: true, maxTools: 128, inherit: true, files: [] }` | Whether MCP servers are started, the MCP tool limit; `inherit` reuses MCP servers configured in other AI tools; `files` adds extra config files |
+| `models` | `[]` | Multiple model profiles. Each entry carries its own connection params: `name`, `base_url`, `model`, and `api_key` (may be `null`) are required; `provider`/`temperature`/`context_window_tokens`/`context_evict_ratio` have defaults. The entry with `activeModel: true` is the active model. When `models` is non-empty, exactly one profile must be active and the top-level `provider`/`base_url`/`model`/`api_key`/`temperature`/`context_window_tokens`/`context_evict_ratio` are ignored |
 
 `provider` is informational only; the protocol is always OpenAI-compatible. The config file is written with mode 0600; startup warns when permissions are too open. Configuration is reloaded on every question, so edits take effect without restarting the session.
 
-Any OpenAI-compatible service works: DeepSeek, Kimi, local vLLM, Ollama, etc. Just change `base_url` and `model`.
+Any OpenAI-compatible service works: DeepSeek, Kimi, local vLLM, Ollama, etc. Just change `base_url` and `model`. Each model profile's `base_url`, `model`, `api_key`, `temperature`, and context params switch together with the active model.
 
 ## Usage
 
@@ -130,9 +148,13 @@ Any OpenAI-compatible service works: DeepSeek, Kimi, local vLLM, Ollama, etc. Ju
 ask "How large is the current directory?"   # answer once, then enter the REPL
 ask                                          # enter the REPL directly
 ask model                                    # edit model configuration
+ask model list                               # list configured models
+ask model use <name>                         # switch the active model (updates activeModel)
 ask --version                                # print version (-v works too)
 ask --help                                   # help
 ```
+
+Inside the REPL, `/model` lists models and `/model <name>` switches the active model. The switch takes effect on the next question.
 
 Inside the REPL (an interactive terminal shows the colored welcome page and prompt immediately; skills and MCP load concurrently in the background without blocking questions, and loaded tools become available from later turns):
 

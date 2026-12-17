@@ -7,6 +7,8 @@ import {
   ensureConfigTemplate,
   pickEditor,
   runModelCommand,
+  runModelListCommand,
+  runModelUseCommand,
 } from '../src/config/model.js'
 
 function tempDir(): string {
@@ -91,6 +93,60 @@ describe('ask model', () => {
     expect(pickEditor(env, 'darwin')).toBe('open')
     expect(pickEditor({ ...env, ASK_EDITOR: 'nano' }, 'darwin')).toBe('nano')
     expect(pickEditor({ ...env, EDITOR: 'ed' }, 'linux')).toBe('ed')
+  })
+
+  it('lists models and switches the active profile', () => {
+    const dir = tempDir()
+    const path = join(dir, 'config.json')
+    writeFileSync(
+      path,
+      JSON.stringify({
+        language: 'en',
+        base_url: 'https://base.example.com/v1',
+        model: 'base',
+        models: [
+          {
+            name: 'deepseek',
+            base_url: 'https://api.deepseek.com/v1',
+            model: 'deepseek-chat',
+            api_key: 'deepseek-key',
+            activeModel: true,
+          },
+          {
+            name: 'kimi',
+            base_url: 'https://api.moonshot.cn/v1',
+            model: 'kimi-k2',
+            api_key: 'kimi-key',
+          },
+        ],
+      }),
+      'utf8',
+    )
+    const out: string[] = []
+    const err: string[] = []
+
+    expect(
+      runModelListCommand({
+        path,
+        out: (text) => out.push(text),
+        err: (text) => err.push(text),
+      }),
+    ).toBe(0)
+    expect(out.join('')).toContain('deepseek')
+    expect(out.join('')).toContain('kimi')
+    expect(out.join('')).toContain('api.moonshot.cn')
+
+    out.length = 0
+    expect(
+      runModelUseCommand('kimi', {
+        path,
+        out: (text) => out.push(text),
+        err: (text) => err.push(text),
+      }),
+    ).toBe(0)
+    expect(out.join('')).toContain('kimi')
+    expect(err.join('')).toBe('')
+    expect(loadConfig(path).models[1].activeModel).toBe(true)
   })
 
   it('localizes model command output', () => {
