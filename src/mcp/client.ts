@@ -25,6 +25,11 @@ export interface McpConnectOptions {
   cwd: string
   startupTimeoutMs?: number
   onStderr?: (text: string) => void
+  signal?: AbortSignal
+}
+
+export interface McpCloseOptions {
+  timeoutMs?: number
 }
 
 export interface McpCallOptions {
@@ -39,13 +44,63 @@ export interface McpConnection {
     args: Record<string, unknown>,
     options: McpCallOptions,
   ): Promise<McpCallResult>
-  close(): Promise<void>
+  close(options?: McpCloseOptions): Promise<void>
   onClose(handler: (error?: Error) => void): void
 }
 
 export type McpTransportKind = 'stdio' | 'streamable-http' | 'sse'
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 10_000
+const DEFAULT_CLOSE_TIMEOUT_MS = 500
+
+function transportPid(transport: Transport): number | null {
+  const pid = (transport as { pid?: unknown }).pid
+  return typeof pid === 'number' && pid > 0 ? pid : null
+}
+
+function killProcess(pid: number | null): void {
+  if (pid === null) {
+    return
+  }
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // 进程已退出
+  }
+}
+
+function abortedError(): Error {
+  return new Error('MCP connection aborted')
+}
+
+async function raceAbort<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) {
+    return promise
+  }
+  if (signal.aborted) {
+    promise.catch(() => {})
+    throw abortedError()
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => {
+      reject(abortedError())
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
 
 export function transportKindFor(config: McpServerConfig): McpTransportKind {
   if (config.command) {
@@ -107,6 +162,11 @@ async function connectWith(
 ): Promise<McpConnection> {
   const startupTimeoutMs =
     options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS
+  const signal = options.signal
+
+  if (signal?.aborted) {
+    throw abortedError()
+  }
 
   const client = new Client(
     { name: 'ask', version: VERSION },
@@ -117,11 +177,57 @@ async function connectWith(
   client.onclose = () => closeHandler?.()
   client.onerror = (error: Error) => closeHandler?.(error)
 
+  let closePromise: Promise<void> | null = null
+  const closeTransport = (
+    timeoutMs = DEFAULT_CLOSE_TIMEOUT_MS,
+  ): Promise<void> => {
+    if (closePromise) {
+      return closePromise
+    }
+    const pid = transportPid(transport)
+    closePromise = (async () => {
+      let timedOut = false
+      let timer: NodeJS.Timeout | null = null
+      try {
+        await Promise.race([
+          client.close().catch(() => {}),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(() => {
+              timedOut = true
+              resolve()
+            }, timeoutMs)
+            timer.unref?.()
+          }),
+        ])
+      } finally {
+        if (timer) {
+          clearTimeout(timer)
+        }
+      }
+      if (timedOut) {
+        killProcess(pid)
+      }
+    })()
+    return closePromise
+  }
+
+  const onAbort = (): void => {
+    void closeTransport(0)
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
+
   try {
-    await client.connect(transport, { timeout: startupTimeoutMs })
-    const listed = await client.listTools(undefined, {
-      timeout: startupTimeoutMs,
-    })
+    await raceAbort(
+      client.connect(transport, { timeout: startupTimeoutMs }),
+      signal,
+    )
+    const listed = await raceAbort(
+      client.listTools(undefined, { timeout: startupTimeoutMs }),
+      signal,
+    )
+    if (signal?.aborted) {
+      throw abortedError()
+    }
 
     const tools: McpToolInfo[] = listed.tools.map((tool) => ({
       name: tool.name,
@@ -154,24 +260,18 @@ async function connectWith(
           isError: result.isError === true,
         }
       },
-      async close() {
-        try {
-          await client.close()
-        } catch {
-          // 已关闭或传输已断开
-        }
+      close(closeOptions) {
+        return closeTransport(closeOptions?.timeoutMs)
       },
       onClose(handler) {
         closeHandler = handler
       },
     }
   } catch (error) {
-    try {
-      await client.close()
-    } catch {
-      // ignore
-    }
+    await closeTransport(0)
     throw error
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -197,7 +297,7 @@ export async function connectServer(
   try {
     return await connectWith(transport, options)
   } catch (primaryError) {
-    if (config.transport) {
+    if (config.transport || options.signal?.aborted) {
       throw primaryError
     }
 

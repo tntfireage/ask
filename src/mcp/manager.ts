@@ -34,10 +34,12 @@ export interface McpManagerOptions {
   servers: Record<string, McpServerConfig>
   cwd: string
   startupTimeoutMs?: number
+  closeTimeoutMs?: number
   logDir?: string
 }
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 10_000
+const DEFAULT_CLOSE_TIMEOUT_MS = 500
 
 function safeName(name: string): string {
   return name.replace(/[^A-Za-z0-9._-]/g, '_')
@@ -45,9 +47,11 @@ function safeName(name: string): string {
 
 export class McpManager {
   private readonly connections = new Map<string, McpConnection>()
+  private readonly pending = new Map<string, AbortController>()
   private readonly statusMap = new Map<string, McpServerStatus>()
   private readonly logStreams = new Map<string, WriteStream>()
   private closed = false
+  private closePromise: Promise<void> | null = null
 
   constructor(private readonly options: McpManagerOptions) {
     for (const [name, config] of Object.entries(options.servers)) {
@@ -82,6 +86,14 @@ export class McpManager {
     config: McpServerConfig,
     logDir: string,
   ): Promise<void> {
+    if (this.closed) {
+      this.statusMap.set(name, { name, state: 'closed', toolCount: 0 })
+      return
+    }
+
+    const controller = new AbortController()
+    this.pending.set(name, controller)
+
     try {
       const log = createWriteStream(join(logDir, `${safeName(name)}.log`), {
         flags: 'a',
@@ -93,10 +105,11 @@ export class McpManager {
         startupTimeoutMs:
           this.options.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS,
         onStderr: (text) => log.write(text),
+        signal: controller.signal,
       })
 
-      if (this.closed) {
-        await connection.close()
+      if (this.closed || controller.signal.aborted) {
+        await connection.close({ timeoutMs: 0 })
         this.statusMap.set(name, {
           name,
           state: 'closed',
@@ -127,12 +140,22 @@ export class McpManager {
         toolCount: connection.tools.length,
       })
     } catch (error) {
+      if (this.closed || controller.signal.aborted) {
+        this.statusMap.set(name, {
+          name,
+          state: 'closed',
+          toolCount: 0,
+        })
+        return
+      }
       this.statusMap.set(name, {
         name,
         state: 'failed',
         toolCount: 0,
         error: error instanceof Error ? error.message : String(error),
       })
+    } finally {
+      this.pending.delete(name)
     }
   }
 
@@ -173,31 +196,46 @@ export class McpManager {
     return connection.callTool(tool, args, options)
   }
 
-  async close(): Promise<void> {
+  close(): Promise<void> {
+    if (this.closePromise) {
+      return this.closePromise
+    }
     this.closed = true
+
+    for (const controller of this.pending.values()) {
+      controller.abort()
+    }
+    this.pending.clear()
+
     const connections = [...this.connections.values()]
     this.connections.clear()
+    const timeoutMs =
+      this.options.closeTimeoutMs ?? DEFAULT_CLOSE_TIMEOUT_MS
 
-    await Promise.all(
-      connections.map(async (connection) => {
-        try {
-          await connection.close()
-        } catch {
-          // ignore
+    this.closePromise = (async () => {
+      await Promise.all(
+        connections.map(async (connection) => {
+          try {
+            await connection.close({ timeoutMs })
+          } catch {
+            // ignore
+          }
+        }),
+      )
+
+      for (const status of this.statusMap.values()) {
+        if (status.state !== 'disabled') {
+          status.state = 'closed'
+          status.toolCount = 0
         }
-      }),
-    )
-
-    for (const status of this.statusMap.values()) {
-      if (status.state !== 'disabled') {
-        status.state = 'closed'
-        status.toolCount = 0
       }
-    }
 
-    for (const stream of this.logStreams.values()) {
-      stream.end()
-    }
-    this.logStreams.clear()
+      for (const stream of this.logStreams.values()) {
+        stream.end()
+      }
+      this.logStreams.clear()
+    })()
+
+    return this.closePromise
   }
 }

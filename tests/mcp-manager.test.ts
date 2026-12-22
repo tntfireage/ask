@@ -109,4 +109,57 @@ describe('McpManager', () => {
 
     await manager.close()
   })
+
+  it('force closes a server that ignores stdin close and SIGTERM', async () => {
+    const script = [
+      "const readline = require('node:readline')",
+      'process.on(\'SIGTERM\', () => {})',
+      'process.on(\'SIGINT\', () => {})',
+      'const rl = readline.createInterface({ input: process.stdin })',
+      "rl.on('line', (line) => {",
+      '  let m; try { m = JSON.parse(line) } catch { return }',
+      '  if (m.id === undefined) return',
+      "  if (m.method === 'initialize') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'stubborn',version:'1'}}})+'\\n')",
+      "  else if (m.method === 'tools/list') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{tools:[]}})+'\\n')",
+      "  else if (m.method === 'ping') process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{}})+'\\n')",
+      '})',
+      'setInterval(() => {}, 1000)',
+    ].join('\n')
+    const manager = new McpManager({
+      servers: {
+        stubborn: mockServer({ args: ['-e', script] }),
+      },
+      cwd: process.cwd(),
+      closeTimeoutMs: 100,
+      logDir: '/tmp/ask-mcp-manager-test',
+    })
+
+    await manager.start()
+    expect(manager.statuses()[0].state).toBe('ready')
+
+    const startedAt = Date.now()
+    await manager.close()
+    expect(Date.now() - startedAt).toBeLessThan(1_500)
+    expect(manager.statuses()[0].state).toBe('closed')
+  })
+
+  it('cancels pending server startup on close', async () => {
+    const manager = new McpManager({
+      servers: {
+        hang: mockServer({ args: ['-e', 'setInterval(() => {}, 1000)'] }),
+      },
+      cwd: process.cwd(),
+      startupTimeoutMs: 10_000,
+      logDir: '/tmp/ask-mcp-manager-test',
+    })
+
+    const starting = manager.start()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+
+    const startedAt = Date.now()
+    await manager.close()
+    await starting
+    expect(Date.now() - startedAt).toBeLessThan(1_500)
+    expect(manager.statuses()[0].state).toBe('closed')
+  })
 })

@@ -43,6 +43,12 @@ function oneLineText(text: string): string {
   return text.replace(/\s*\n\s*/g, ' ').trim()
 }
 
+function isExitLine(raw: string): boolean {
+  return (
+    raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim() === 'exit'
+  )
+}
+
 function truncateToWidth(text: string, width: number): string {
   if (displayWidth(text) <= width) {
     return text
@@ -134,6 +140,7 @@ export class Repl {
   private readonly runtimeEnabled: boolean
 
   private busy = false
+  private initialQueryActive = false
   private abortController: AbortController | null = null
   private queue: Promise<void> = Promise.resolve()
   private readonly terminal: boolean
@@ -429,6 +436,10 @@ export class Repl {
     })
 
     this.rl.on('line', (line: string) => {
+      if (isExitLine(line)) {
+        this.exit()
+        return
+      }
       this.queue = this.queue
         .then(() => this.handleLine(line))
         .catch((error: unknown) => {
@@ -467,7 +478,12 @@ export class Repl {
     }
 
     if (this.initialQuery && this.initialQuery.trim() !== '') {
-      await this.runQuery(this.initialQuery.trim())
+      this.initialQueryActive = true
+      try {
+        await this.runQuery(this.initialQuery.trim())
+      } finally {
+        this.initialQueryActive = false
+      }
     }
 
     if (this.closed) {
@@ -650,6 +666,13 @@ export class Repl {
     )
   }
 
+  private exit(): void {
+    if (this.busy && !this.initialQueryActive && this.abortController) {
+      this.abortController.abort()
+    }
+    this.rl.close()
+  }
+
   async handleLine(raw: string): Promise<void> {
     const line = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim()
     let inputLineErased = false
@@ -666,7 +689,7 @@ export class Repl {
     }
 
     if (line === 'exit') {
-      this.rl.close()
+      this.exit()
       return
     }
 

@@ -12,8 +12,10 @@ import {
   buildDist,
   spawnCli,
   startChatServer,
+  waitFor,
   waitForExit,
   writeConfig,
+  writeHangingResponse,
   writeNamedToolCallResponse,
   writeTextResponse,
   writeToolCallResponse,
@@ -197,6 +199,31 @@ describe('end-to-end', () => {
             (message.content ?? '').includes('echo:hi'),
         ),
       ).toBe(true)
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('aborts the in-flight query when exit is entered', async () => {
+    const home = tempDir()
+    const server = await startChatServer((_body, _index, res) => {
+      writeHangingResponse(res)
+    })
+    writeConfig(home, server.url)
+
+    try {
+      const run = spawnCli([], { home })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      run.child.stdin!.write('一直回答\n')
+      await waitFor(() => server.requests.length > 0, 3_000)
+
+      const startedAt = Date.now()
+      run.child.stdin!.write('exit\n')
+      run.child.stdin!.end()
+      const code = await waitForExit(run.child)
+
+      expect(code).toBe(0)
+      expect(Date.now() - startedAt).toBeLessThan(2_000)
     } finally {
       await server.close()
     }
